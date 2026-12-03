@@ -11,9 +11,6 @@ const inter = Inter({ subsets: ['latin'] });
 export const metadata: Metadata = {
   title: 'IT Reports',
   description: 'Gestion des interventions IT',
-  icons: {
-    icon: '/vir.ico',
-  },
 };
 
 export default function RootLayout({
