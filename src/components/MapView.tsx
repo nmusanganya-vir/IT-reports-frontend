@@ -119,7 +119,7 @@ export default function MapView({ secteurs, sites }: MapViewProps) {
   const activeBasemap = MAPTILER_KEY ? basemap : 'osm';
   const tileUrl = activeBasemap === 'osm'
     ? OSM_TILE_URL
-    : `https://api.maptiler.com/maps/${MAPTILER_STYLES[activeBasemap]}/256/{z}/{x}/{y}.png?key=${encodeURIComponent(MAPTILER_KEY ?? '')}`;
+    : `https://api.maptiler.com/maps/${MAPTILER_STYLES[activeBasemap]}/256/{z}/{x}/{y}@2x.png?key=${encodeURIComponent(MAPTILER_KEY ?? '')}`;
   const attribution = activeBasemap === 'osm' ? OSM_ATTRIBUTION : MAPTILER_ATTRIBUTION;
 
   const fitAllMarkers = () => {
