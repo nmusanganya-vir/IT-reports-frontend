@@ -34,3 +34,13 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Carte des sites
+
+La carte propose les fonds MapTiler **Hybride**, **Satellite** et **Rues**. Pour les activer, créez une clé API MapTiler puis ajoutez-la au fichier `.env.local` :
+
+```env
+NEXT_PUBLIC_MAPTILER_KEY=votre-cle-api
+```
+
+Redémarrez le serveur Next.js après avoir modifié `.env.local`. Sans cette clé, la carte garde OpenStreetMap comme fond de secours et les fonds MapTiler restent désactivés. La clé sera visible dans les requêtes du navigateur : limitez ses origines autorisées au domaine de l’application avant la mise en production. Vérifiez également que le forfait choisi couvre l’usage prévu ; le forfait gratuit MapTiler est réservé aux essais et usages non commerciaux.

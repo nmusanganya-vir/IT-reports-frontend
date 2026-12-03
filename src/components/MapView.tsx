@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { MapContainer, Marker, Popup, ScaleControl, TileLayer, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Secteur, Site } from '@/types';
@@ -11,7 +11,28 @@ interface MapViewProps {
   sites: Site[];
 }
 
-// --- Icône Secteur (orange, plus grande, icône carte) ---
+type BasemapId = 'hybrid' | 'satellite' | 'streets' | 'osm';
+
+const MAPTILER_KEY = process.env.NEXT_PUBLIC_MAPTILER_KEY?.trim();
+const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+const MAPTILER_STYLES: Record<Exclude<BasemapId, 'osm'>, string> = {
+  hybrid: 'hybrid-v4',
+  satellite: 'satellite-v4',
+  streets: 'streets-v4',
+};
+const MAPTILER_ATTRIBUTION =
+  '<a href="https://www.maptiler.com/copyright/" target="_blank" rel="noopener">© MapTiler</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
+const OSM_ATTRIBUTION =
+  '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
+
+const BASEMAP_OPTIONS: { id: BasemapId; label: string }[] = [
+  { id: 'hybrid', label: 'Hybride' },
+  { id: 'satellite', label: 'Satellite' },
+  { id: 'streets', label: 'Rues' },
+  { id: 'osm', label: 'OSM' },
+];
+
+// Icône Secteur
 const secteurIcon = L.divIcon({
   className: 'custom-marker-secteur',
   html: `<div style="background:#ea580c;border-radius:50%;width:40px;height:40px;display:flex;align-items:center;justify-content:center;border:3px solid white;box-shadow:0 2px 8px rgba(0,0,0,0.35);">
@@ -26,111 +47,189 @@ const secteurIcon = L.divIcon({
   popupAnchor: [0, -22],
 });
 
-// --- Icône Site (bleu, plus petite, icône pin) ---
+// Icône Site
 const siteIcon = L.divIcon({
   className: 'custom-marker-site',
-  html: `<div style="background:#0ea5e9;border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center;border:3px solid white;box-shadow:0 2px 8px rgba(0,0,0,0.35);">
+  html: `<div style="background:#0284c7;border-radius:50%;width:34px;height:34px;display:flex;align-items:center;justify-content:center;border:3px solid white;box-shadow:0 2px 8px rgba(0,0,0,0.35);">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
       <circle cx="12" cy="10" r="3"/>
     </svg>
   </div>`,
-  iconSize: [32, 32],
-  iconAnchor: [16, 32],
-  popupAnchor: [0, -32],
+  iconSize: [34, 34],
+  iconAnchor: [17, 34],
+  popupAnchor: [0, -34],
 });
 
-// Composant utilitaire pour ajuster la vue à l'ensemble des marqueurs
-function FitBounds({ bounds }: { bounds: L.LatLngBoundsExpression | null }) {
+function FitBounds({ bounds }: { bounds: L.LatLngBounds }) {
   const map = useMap();
+
   useEffect(() => {
-    if (bounds) {
-      map.fitBounds(bounds, { padding: [60, 60], maxZoom: 15 });
+    const southWest = bounds.getSouthWest();
+    const northEast = bounds.getNorthEast();
+
+    if (southWest.equals(northEast)) {
+      map.setView(bounds.getCenter(), 16);
+      return;
     }
+
+    map.fitBounds(bounds, { padding: [48, 48], maxZoom: 16 });
   }, [bounds, map]);
+
   return null;
+}
+
+function MapInstanceBridge({ onReady }: { onReady: (map: L.Map) => void }) {
+  const map = useMap();
+  useEffect(() => onReady(map), [map, onReady]);
+  return null;
+}
+
+function hasValidCoordinates(latitude: number | null | undefined, longitude: number | null | undefined) {
+  if (latitude == null || longitude == null) return false;
+  return Number.isFinite(Number(latitude))
+    && Number.isFinite(Number(longitude))
+    && Number(latitude) >= -90
+    && Number(latitude) <= 90
+    && Number(longitude) >= -180
+    && Number(longitude) <= 180;
 }
 
 export default function MapView({ secteurs, sites }: MapViewProps) {
   const secteursValides = useMemo(
-    () => secteurs.filter(s => s.latitude != null && s.longitude != null),
-    [secteurs]
+    () => secteurs.filter((secteur) => hasValidCoordinates(secteur.latitude, secteur.longitude)),
+    [secteurs],
   );
   const sitesValides = useMemo(
-    () => sites.filter(s => s.latitude != null && s.longitude != null),
-    [sites]
+    () => sites.filter((site) => hasValidCoordinates(site.latitude, site.longitude)),
+    [sites],
   );
+  const [basemap, setBasemap] = useState<BasemapId>(MAPTILER_KEY ? 'hybrid' : 'osm');
+  const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
+  const handleMapReady = useCallback((map: L.Map) => setMapInstance(map), []);
 
   const bounds = useMemo(() => {
     const points: [number, number][] = [
-      ...secteursValides.map(s => [Number(s.latitude), Number(s.longitude)] as [number, number]),
-      ...sitesValides.map(s => [Number(s.latitude), Number(s.longitude)] as [number, number]),
+      ...secteursValides.map((secteur) => [Number(secteur.latitude), Number(secteur.longitude)] as [number, number]),
+      ...sitesValides.map((site) => [Number(site.latitude), Number(site.longitude)] as [number, number]),
     ];
-    if (points.length === 0) return null;
-    return L.latLngBounds(points);
+    return points.length ? L.latLngBounds(points) : null;
   }, [secteursValides, sitesValides]);
 
-  const center: [number, number] = bounds
-    ? [bounds.getCenter().lat, bounds.getCenter().lng]
-    : [48.8566, 2.3522]; // Paris par défaut si aucune donnée
+  const activeBasemap = MAPTILER_KEY ? basemap : 'osm';
+  const tileUrl = activeBasemap === 'osm'
+    ? OSM_TILE_URL
+    : `https://api.maptiler.com/maps/${MAPTILER_STYLES[activeBasemap]}/256/{z}/{x}/{y}.png?key=${encodeURIComponent(MAPTILER_KEY ?? '')}`;
+  const attribution = activeBasemap === 'osm' ? OSM_ATTRIBUTION : MAPTILER_ATTRIBUTION;
 
-  if (secteursValides.length === 0 && sitesValides.length === 0) {
+  const fitAllMarkers = () => {
+    if (!mapInstance || !bounds) return;
+    const southWest = bounds.getSouthWest();
+    const northEast = bounds.getNorthEast();
+    if (southWest.equals(northEast)) {
+      mapInstance.setView(bounds.getCenter(), 16);
+      return;
+    }
+    mapInstance.fitBounds(bounds, { padding: [48, 48], maxZoom: 16 });
+  };
+
+  if (!bounds) {
     return (
-      <div className="flex items-center justify-center h-full bg-slate-50 rounded-lg border">
-        <div className="text-center text-slate-500">
-          <p className="font-medium">Aucune coordonnée disponible</p>
-          <p className="text-sm mt-1">Les secteurs et sites n'ont pas encore de coordonnées définies.</p>
+      <div className="flex h-full items-center justify-center rounded-lg border bg-slate-50 px-5">
+        <div className="max-w-sm text-center text-slate-500">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm">
+            <span aria-hidden="true" className="text-xl">⌖</span>
+          </div>
+          <p className="font-semibold text-slate-700">Aucune coordonnée disponible</p>
+          <p className="mt-1 text-sm">Les secteurs et les sites n’ont pas encore de coordonnées valides.</p>
         </div>
       </div>
     );
   }
 
+  const basemapButtons = BASEMAP_OPTIONS.map((option) => {
+    const unavailable = !MAPTILER_KEY && option.id !== 'osm';
+    const selected = activeBasemap === option.id;
+    return (
+      <button
+        key={option.id}
+        type="button"
+        aria-pressed={selected}
+        aria-label={`Afficher le fond ${option.label}`}
+        title={unavailable ? 'Ajoutez NEXT_PUBLIC_MAPTILER_KEY pour activer ce fond.' : option.label}
+        disabled={unavailable}
+        onClick={() => setBasemap(option.id)}
+        className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
+          selected
+            ? 'bg-slate-900 text-white shadow-sm'
+            : unavailable
+              ? 'cursor-not-allowed text-slate-300'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+        }`}
+      >
+        {option.label}
+      </button>
+    );
+  });
+
   return (
-    <div className="relative h-full w-full">
+    <div className="relative h-full w-full overflow-hidden rounded-lg bg-slate-100" role="region" aria-label="Carte des secteurs et sites">
       <MapContainer
-        center={center}
+        center={bounds.getCenter()}
         zoom={12}
         style={{ height: '100%', width: '100%' }}
-        scrollWheelZoom={true}
+        scrollWheelZoom
+        zoomControl={false}
+        maxZoom={20}
       >
         <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          key={activeBasemap}
+          attribution={attribution}
+          url={tileUrl}
+          minZoom={1}
+          maxZoom={20}
+          maxNativeZoom={19}
+          detectRetina
+          updateWhenIdle
+          keepBuffer={3}
         />
+        <ZoomControl position="topleft" />
+        <ScaleControl position="bottomleft" metric imperial={false} />
+        <MapInstanceBridge onReady={handleMapReady} />
         <FitBounds bounds={bounds} />
 
-        {secteursValides.map(s => (
+        {secteursValides.map((secteur) => (
           <Marker
-            key={`secteur-${s.id}`}
-            position={[Number(s.latitude), Number(s.longitude)]}
+            key={`secteur-${secteur.id}`}
+            position={[Number(secteur.latitude), Number(secteur.longitude)]}
             icon={secteurIcon}
           >
             <Popup>
-              <div className="min-w-[180px]">
-                <div className="text-[10px] uppercase font-bold text-orange-600 mb-1">Secteur</div>
-                <div className="font-bold text-slate-900 text-base">{s.nom}</div>
-                {s.description && <div className="text-xs text-slate-600 mt-1">{s.description}</div>}
-                <div className="text-[10px] text-slate-400 mt-2 font-mono">
-                  {Number(s.latitude).toFixed(4)}, {Number(s.longitude).toFixed(4)}
+              <div className="max-w-[240px]">
+                <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-orange-600">Secteur</div>
+                <div className="break-words text-base font-bold text-slate-900">{secteur.nom}</div>
+                {secteur.description && <div className="mt-1 break-words text-xs text-slate-600">{secteur.description}</div>}
+                <div className="mt-2 font-mono text-[10px] text-slate-400">
+                  {Number(secteur.latitude).toFixed(5)}, {Number(secteur.longitude).toFixed(5)}
                 </div>
               </div>
             </Popup>
           </Marker>
         ))}
 
-        {sitesValides.map(s => (
+        {sitesValides.map((site) => (
           <Marker
-            key={`site-${s.id}`}
-            position={[Number(s.latitude), Number(s.longitude)]}
+            key={`site-${site.id}`}
+            position={[Number(site.latitude), Number(site.longitude)]}
             icon={siteIcon}
           >
             <Popup>
-              <div className="min-w-[180px]">
-                <div className="text-[10px] uppercase font-bold text-sky-600 mb-1">Site</div>
-                <div className="font-bold text-slate-900 text-base">{s.nom}</div>
-                {s.description && <div className="text-xs text-slate-600 mt-1">{s.description}</div>}
-                <div className="text-[10px] text-slate-400 mt-2 font-mono">
-                  {Number(s.latitude).toFixed(4)}, {Number(s.longitude).toFixed(4)}
+              <div className="max-w-[240px]">
+                <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-sky-700">Site</div>
+                <div className="break-words text-base font-bold text-slate-900">{site.nom}</div>
+                {site.description && <div className="mt-1 break-words text-xs text-slate-600">{site.description}</div>}
+                <div className="mt-2 font-mono text-[10px] text-slate-400">
+                  {Number(site.latitude).toFixed(5)}, {Number(site.longitude).toFixed(5)}
                 </div>
               </div>
             </Popup>
@@ -138,16 +237,38 @@ export default function MapView({ secteurs, sites }: MapViewProps) {
         ))}
       </MapContainer>
 
-      {/* Légende en overlay */}
-      <div className="absolute right-2 top-2 z-[1000] max-w-[calc(100%-1rem)] rounded-lg border bg-white/95 px-3 py-2 text-xs shadow-lg sm:right-4 sm:top-4 sm:px-4 sm:py-3 sm:text-sm">
-        <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-800 sm:mb-2 sm:text-xs">Légende</div>
-        <div className="flex items-center gap-2 mb-1.5">
-          <div className="w-4 h-4 rounded-full bg-[#ea580c] border-2 border-white shadow"></div>
-          <span className="text-slate-700">Secteur ({secteursValides.length})</span>
+      <div className="absolute left-14 top-3 z-[1000] max-w-[calc(100%-4.5rem)] rounded-xl border border-white/80 bg-white/95 p-1 shadow-lg backdrop-blur-sm">
+        <div role="group" aria-label="Choisir le fond de carte" className="flex flex-wrap items-center gap-0.5">
+          {basemapButtons}
         </div>
-        <div className="flex items-center gap-2">
-          <div className="w-4 h-4 rounded-full bg-[#0ea5e9] border-2 border-white shadow"></div>
-          <span className="text-slate-700">Site ({sitesValides.length})</span>
+        {!MAPTILER_KEY && (
+          <p className="max-w-64 px-2 pb-1 pt-1 text-[11px] leading-snug text-amber-800">
+            Ajoutez une clé MapTiler pour activer les fonds satellite et hybride.
+          </p>
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={fitAllMarkers}
+        disabled={!mapInstance}
+        className="absolute right-3 top-20 z-[1000] rounded-lg border border-white/80 bg-white/95 px-3 py-2 text-xs font-semibold text-slate-700 shadow-lg backdrop-blur-sm transition hover:bg-white disabled:opacity-60 sm:top-3"
+        aria-label="Recentrer la carte sur tous les secteurs et sites"
+      >
+        Tout voir
+      </button>
+
+      <div className="absolute bottom-10 left-3 z-[1000] rounded-xl border border-white/80 bg-white/95 px-3 py-2.5 text-xs shadow-lg backdrop-blur-sm sm:bottom-11 sm:left-4 sm:px-4">
+        <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Éléments affichés</div>
+        <div className="flex items-center gap-2 text-slate-700">
+          <span className="h-3.5 w-3.5 rounded-full border-2 border-white bg-orange-600 shadow" />
+          <span>Secteurs</span>
+          <span className="ml-1 font-semibold tabular-nums text-slate-900">{secteursValides.length}</span>
+        </div>
+        <div className="mt-1.5 flex items-center gap-2 text-slate-700">
+          <span className="h-3.5 w-3.5 rounded-full border-2 border-white bg-sky-600 shadow" />
+          <span>Sites</span>
+          <span className="ml-1 font-semibold tabular-nums text-slate-900">{sitesValides.length}</span>
         </div>
       </div>
     </div>
