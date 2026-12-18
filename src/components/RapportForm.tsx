@@ -11,6 +11,7 @@ import {
   ImagePlus,
   Loader2,
   MapPin,
+  Plus,
   Users,
   X,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import { useChantiers } from '@/hooks/useChantiers';
 import { useGetProfiles } from '@/hooks/useProfiles';
 import { useSecteurs } from '@/hooks/useSecteurs';
 import { useSites } from '@/hooks/useSites';
+import { useMateriels } from '@/hooks/useMateriels';
 import { cn } from '@/lib/utils';
 
 interface RapportFormProps {
@@ -41,12 +43,19 @@ type RapportFormState = {
   description_travaux: string;
   resultat_obtenu: string;
   blocages: string;
-  pieces_utilisees: string;
   prochaine_action: string;
   observation: string;
   statut: 'en_cours' | 'termine' | 'bloque';
   site_ids: string[];
   participant_ids: string[];
+};
+
+type MaterielUsageDraft = {
+  rowId: string;
+  materiel_id: string;
+  nom: string;
+  quantite: string;
+  unite: 'piece' | 'metre';
 };
 
 const MAX_IMAGES = 5;
@@ -115,6 +124,7 @@ export function RapportForm({ onSubmit, isSubmitting }: RapportFormProps) {
   const { data: allSites } = useSites();
   const { data: chantiers } = useChantiers();
   const { data: profiles } = useGetProfiles();
+  const { data: materiels, isLoading: isLoadingMateriels, isError: isErrorMateriels } = useMateriels();
 
   const [form, setForm] = useState<RapportFormState>({
     type: 'individuel',
@@ -124,7 +134,6 @@ export function RapportForm({ onSubmit, isSubmitting }: RapportFormProps) {
     description_travaux: '',
     resultat_obtenu: '',
     blocages: '',
-    pieces_utilisees: '',
     prochaine_action: '',
     observation: '',
     statut: 'en_cours',
@@ -132,9 +141,12 @@ export function RapportForm({ onSubmit, isSubmitting }: RapportFormProps) {
     participant_ids: [],
   });
   const [images, setImages] = useState<File[]>([]);
+  const [materielsUtilises, setMaterielsUtilises] = useState<MaterielUsageDraft[]>([]);
   const [isCompressing, setIsCompressing] = useState(false);
   const [previews, setPreviews] = useState<string[]>([]);
   const uploadLock = useRef(false);
+  const materialRowSequence = useRef(0);
+  const previewUrlsRef = useRef<string[]>([]);
 
   const chantierSelectionne = chantiers?.find((chantier) => chantier.id === form.chantier_id);
   const secteurVerrouille = Boolean(chantierSelectionne?.secteur_id);
@@ -142,14 +154,30 @@ export function RapportForm({ onSubmit, isSubmitting }: RapportFormProps) {
   const techniciens = profiles?.filter((profile) => profile.role === 'technicien' || profile.role === 'admin') ?? [];
   const selectedSiteCount = form.site_ids.length;
 
-  useEffect(() => {
-    const urls = images.map((image) => URL.createObjectURL(image));
-    setPreviews(urls);
-    return () => urls.forEach((url) => URL.revokeObjectURL(url));
-  }, [images]);
+  useEffect(() => () => {
+    previewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    previewUrlsRef.current = [];
+  }, []);
 
   const updateForm = <K extends keyof RapportFormState>(key: K, value: RapportFormState[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
+  };
+
+  const addMaterielUsage = () => {
+    materialRowSequence.current += 1;
+    setMaterielsUtilises((current) => [...current, {
+      rowId: `materiel-${materialRowSequence.current}`,
+      materiel_id: '',
+      nom: '',
+      quantite: '1',
+      unite: 'piece',
+    }]);
+  };
+
+  const updateMaterielUsage = (rowId: string, changes: Partial<MaterielUsageDraft>) => {
+    setMaterielsUtilises((current) => current.map((item) =>
+      item.rowId === rowId ? { ...item, ...changes } : item,
+    ));
   };
 
   const handleChantierChange = (value: string | null) => {
@@ -199,7 +227,11 @@ export function RapportForm({ onSubmit, isSubmitting }: RapportFormProps) {
       const compressedFiles = await Promise.all(selectedFiles.map((file) =>
         imageCompression(file, { maxSizeMB: 1, maxWidthOrHeight: 1600, useWebWorker: true }),
       ));
-      setImages((current) => [...current, ...compressedFiles].slice(0, MAX_IMAGES));
+      const filesToAdd = compressedFiles.slice(0, availableSlots);
+      const previewsToAdd = filesToAdd.map((file) => URL.createObjectURL(file));
+      previewUrlsRef.current = [...previewUrlsRef.current, ...previewsToAdd];
+      setPreviews(previewUrlsRef.current);
+      setImages((current) => [...current, ...filesToAdd].slice(0, MAX_IMAGES));
     } catch {
       toast.error('Une image n’a pas pu être traitée. Réessayez avec un autre fichier.');
     } finally {
@@ -218,12 +250,29 @@ export function RapportForm({ onSubmit, isSubmitting }: RapportFormProps) {
       toast.error('Ajoutez au moins un technicien au rapport collectif.');
       return;
     }
+    const invalidMaterial = materielsUtilises.find((item) => {
+      const quantity = Number(item.quantite);
+      return !item.materiel_id
+        || (item.materiel_id === 'new' && !item.nom.trim())
+        || !Number.isFinite(quantity)
+        || quantity <= 0
+        || (item.unite === 'piece' && !Number.isInteger(quantity));
+    });
+    if (invalidMaterial) {
+      toast.error('Complétez chaque matériel et indiquez une quantité valide (les pièces doivent être entières).');
+      return;
+    }
 
     const formData = new FormData();
     const payload = {
       ...form,
       chantier_id: form.chantier_id || null,
       participant_ids: form.type === 'collectif' ? form.participant_ids : [],
+      materiels_utilises: materielsUtilises.map(({ materiel_id, nom, quantite, unite }) => ({
+        ...(materiel_id === 'new' ? { nom: nom.trim() } : { materiel_id }),
+        quantite: Number(quantite),
+        unite,
+      })),
       image_count: images.length,
     };
 
@@ -391,7 +440,125 @@ export function RapportForm({ onSubmit, isSubmitting }: RapportFormProps) {
           </summary>
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <Field label="Blocages rencontrés"><Textarea value={form.blocages} onChange={(event) => updateForm('blocages', event.target.value)} placeholder="Difficultés ou dépendances…" className={cn(textareaClass, 'min-h-24')} /></Field>
-            <Field label="Pièces utilisées"><Textarea value={form.pieces_utilisees} onChange={(event) => updateForm('pieces_utilisees', event.target.value)} placeholder="Pièces ou consommables…" className={cn(textareaClass, 'min-h-24')} /></Field>
+            <div className="space-y-3 md:col-span-2">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <Label className="text-sm font-medium text-slate-700">Matériel utilisé</Label>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                    Choisissez dans le catalogue ou ajoutez un nouveau matériel. Les quantités sont cumulées par date de rapport.
+                  </p>
+                </div>
+                <Button type="button" variant="outline" size="sm" onClick={addMaterielUsage} className="shrink-0 gap-2">
+                  <Plus className="size-4" aria-hidden="true" /> Ajouter un matériel
+                </Button>
+              </div>
+
+              {isLoadingMateriels && <p className="text-xs text-slate-500">Chargement du catalogue…</p>}
+              {isErrorMateriels && <p className="text-xs text-amber-700">Le catalogue n’a pas pu être chargé. Vous pouvez tout de même saisir un nouveau matériel.</p>}
+              {materielsUtilises.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-5 text-center text-sm text-slate-500">
+                  Aucun matériel ajouté à ce rapport.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {materielsUtilises.map((materiel, index) => {
+                    const materialId = `rapport-materiel-${materiel.rowId}`;
+                    const isNewMaterial = materiel.materiel_id === 'new';
+                    return (
+                      <div key={materiel.rowId} className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
+                        <div className="mb-3 flex items-center justify-between">
+                          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Matériel {index + 1}</span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Retirer le matériel ${index + 1}`}
+                            onClick={() => setMaterielsUtilises((current) => current.filter((item) => item.rowId !== materiel.rowId))}
+                            className="size-8 text-slate-500 hover:text-rose-600"
+                          >
+                            <X className="size-4" aria-hidden="true" />
+                          </Button>
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                          <div className="space-y-2 lg:col-span-2">
+                            <Label htmlFor={`${materialId}-select`} className="text-xs text-slate-600">Catalogue</Label>
+                            <Select
+                              value={materiel.materiel_id || 'none'}
+                              onValueChange={(value) => updateMaterielUsage(materiel.rowId, {
+                                materiel_id: value === 'none' ? '' : value ?? '',
+                                nom: value === 'new' ? materiel.nom : '',
+                              })}
+                              items={[
+                                { value: 'none', label: 'Choisir un matériel' },
+                                { value: 'new', label: 'Ajouter un nouveau matériel…' },
+                                ...(materiels?.map((item) => ({ value: item.id, label: item.nom })) ?? []),
+                              ]}
+                            >
+                              <SelectTrigger id={`${materialId}-select`} className={selectTriggerClass}>
+                                <SelectValue placeholder="Choisir un matériel" />
+                              </SelectTrigger>
+                              <SelectContent className="bg-white">
+                                <SelectItem value="none">Choisir un matériel</SelectItem>
+                                <SelectItem value="new">Ajouter un nouveau matériel…</SelectItem>
+                                {materiels?.map((item) => <SelectItem key={item.id} value={item.id}>{item.nom}</SelectItem>)}
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          {isNewMaterial && (
+                            <div className="space-y-2">
+                              <Label htmlFor={`${materialId}-name`} className="text-xs text-slate-600">Nom du nouveau matériel</Label>
+                              <Input
+                                id={`${materialId}-name`}
+                                value={materiel.nom}
+                                onChange={(event) => updateMaterielUsage(materiel.rowId, { nom: event.target.value })}
+                                placeholder="Ex. câble réseau"
+                                maxLength={120}
+                                className={inputClass}
+                              />
+                            </div>
+                          )}
+
+                          <div className="space-y-2">
+                            <Label htmlFor={`${materialId}-quantity`} className="text-xs text-slate-600">Quantité</Label>
+                            <Input
+                              id={`${materialId}-quantity`}
+                              type="number"
+                              inputMode="decimal"
+                              min={materiel.unite === 'piece' ? 1 : 0.001}
+                              step={materiel.unite === 'piece' ? 1 : 0.001}
+                              value={materiel.quantite}
+                              onChange={(event) => updateMaterielUsage(materiel.rowId, { quantite: event.target.value })}
+                              className={inputClass}
+                            />
+                          </div>
+
+                          <div className="space-y-2">
+                            <Label htmlFor={`${materialId}-unit`} className="text-xs text-slate-600">Unité</Label>
+                            <Select
+                              value={materiel.unite}
+                              onValueChange={(value) => {
+                                if (value === 'piece' || value === 'metre') updateMaterielUsage(materiel.rowId, { unite: value });
+                              }}
+                              items={[
+                                { value: 'piece', label: 'Pièce(s)' },
+                                { value: 'metre', label: 'Mètre(s)' },
+                              ]}
+                            >
+                              <SelectTrigger id={`${materialId}-unit`} className={selectTriggerClass}><SelectValue /></SelectTrigger>
+                              <SelectContent className="bg-white">
+                                <SelectItem value="piece">Pièce(s)</SelectItem>
+                                <SelectItem value="metre">Mètre(s)</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
             <Field label="Prochaine action"><Textarea value={form.prochaine_action} onChange={(event) => updateForm('prochaine_action', event.target.value)} placeholder="Action de suivi recommandée…" className={cn(textareaClass, 'min-h-24')} /></Field>
             <Field label="Observation / commentaire"><Textarea value={form.observation} onChange={(event) => updateForm('observation', event.target.value)} placeholder="Informations utiles au suivi…" className={cn(textareaClass, 'min-h-24')} /></Field>
           </div>
@@ -438,7 +605,13 @@ export function RapportForm({ onSubmit, isSubmitting }: RapportFormProps) {
                 <img src={previews[index]} alt={`Aperçu de ${image.name}`} className="size-full object-cover" />
                 <button
                   type="button"
-                  onClick={() => setImages((current) => current.filter((_, currentIndex) => currentIndex !== index))}
+                  onClick={() => {
+                    const removedPreview = previewUrlsRef.current[index];
+                    if (removedPreview) URL.revokeObjectURL(removedPreview);
+                    previewUrlsRef.current = previewUrlsRef.current.filter((_, currentIndex) => currentIndex !== index);
+                    setPreviews(previewUrlsRef.current);
+                    setImages((current) => current.filter((_, currentIndex) => currentIndex !== index));
+                  }}
                   aria-label={`Supprimer ${image.name}`}
                   className="absolute right-1.5 top-1.5 flex size-7 items-center justify-center rounded-full bg-slate-950/75 text-white opacity-100 transition-opacity hover:bg-rose-600 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
                 >

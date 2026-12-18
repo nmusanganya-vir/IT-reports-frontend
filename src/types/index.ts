@@ -77,3 +77,28 @@ export interface Rapport {
   secteur?: { id: string; nom: string };
   chantier?: { id: string; titre: string } | null;
 }
+
+export interface Materiel {
+  id: string;
+  nom: string;
+}
+
+export interface MaterielUsageSummary {
+  materiel_id: string;
+  materiel_nom: string;
+  unite: 'piece' | 'metre';
+  quantite_totale: number;
+  nombre_rapports: number;
+}
+
+export interface RapportDetail extends Rapport {
+  images?: { id: string; nom_fichier: string; largeur: number | null; hauteur: number | null; storage_path: string }[];
+  sites?: { site: { id: string; nom: string } }[];
+  participants?: { profile: { id: string; nom: string; prenom: string } }[];
+  materiels_utilises?: {
+    id: string;
+    quantite: number;
+    unite: 'piece' | 'metre';
+    materiel: { id: string; nom: string } | null;
+  }[];
+}

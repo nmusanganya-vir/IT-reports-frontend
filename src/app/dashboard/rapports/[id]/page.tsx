@@ -43,6 +43,7 @@ function RapportDetailContent({ params }: { params: Promise<{ id: string }> }) {
 
   if (isLoading) return <div className="p-8 text-center">Chargement du rapport...</div>;
   if (isError || !r) return <div className="p-8 text-center text-destructive">Rapport introuvable ou accès refusé.</div>;
+  const images = r.images ?? [];
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
@@ -80,9 +81,24 @@ function RapportDetailContent({ params }: { params: Promise<{ id: string }> }) {
                   <p className="text-sm text-slate-600 whitespace-pre-wrap">{r.blocages}</p>
                 </div>
               )}
+              {(r.materiels_utilises?.length ?? 0) > 0 && (
+                <div>
+                  <h4 className="text-sm font-semibold text-slate-700 mb-2">Matériel utilisé</h4>
+                  <ul className="space-y-2">
+                    {r.materiels_utilises?.map((usage) => (
+                      <li key={usage.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-sm">
+                        <span className="font-medium text-slate-700">{usage.materiel?.nom ?? 'Matériel inconnu'}</span>
+                        <span className="tabular-nums text-slate-600">
+                          {Number(usage.quantite).toLocaleString('fr-FR', { maximumFractionDigits: 3 })} {usage.unite === 'metre' ? 'm' : 'pièce(s)'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {r.pieces_utilisees && (
                 <div>
-                  <h4 className="text-sm font-semibold text-slate-700 mb-1">Pièces utilisées</h4>
+                  <h4 className="text-sm font-semibold text-slate-700 mb-1">Matériel saisi dans l’ancien format</h4>
                   <p className="text-sm text-slate-600 whitespace-pre-wrap">{r.pieces_utilisees}</p>
                 </div>
               )}
@@ -95,14 +111,14 @@ function RapportDetailContent({ params }: { params: Promise<{ id: string }> }) {
             </CardContent>
           </Card>
 
-          {r.images?.length > 0 && (
+          {images.length > 0 && (
             <Card>
               <CardHeader className="pb-3 border-b">
-                <CardTitle className="text-lg flex items-center gap-2"><ImageIcon className="h-5 w-5 text-primary"/> Photos ({r.images.length})</CardTitle>
+                <CardTitle className="text-lg flex items-center gap-2"><ImageIcon className="h-5 w-5 text-primary"/> Photos ({images.length})</CardTitle>
               </CardHeader>
               <CardContent className="pt-4">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                  {r.images.map((img: any) => (
+                  {images.map((img) => (
                     <SignedImage key={img.id} rapportId={r.id} imageId={img.id} />
                   ))}
                 </div>
@@ -130,7 +146,7 @@ function RapportDetailContent({ params }: { params: Promise<{ id: string }> }) {
                 <div>
                   <span className="text-slate-500 block text-xs">Secteur</span>
                   <span className="font-medium">{r.secteur?.nom}</span>
-                  {r.sites?.length > 0 && <span className="block text-xs text-slate-600 mt-1">Sites: {r.sites.map((s:any) => s.site.nom).join(', ')}</span>}
+                  {(r.sites?.length ?? 0) > 0 && <span className="block text-xs text-slate-600 mt-1">Sites: {r.sites?.map((siteLink) => siteLink.site.nom).join(', ')}</span>}
                 </div>
               </div>
               <div className="flex items-start gap-2">
@@ -149,14 +165,14 @@ function RapportDetailContent({ params }: { params: Promise<{ id: string }> }) {
             </CardContent>
           </Card>
           
-          {r.participants?.length > 0 && (
+          {(r.participants?.length ?? 0) > 0 && (
             <Card>
               <CardHeader className="pb-3 border-b">
                 <CardTitle className="text-base">Participants</CardTitle>
               </CardHeader>
               <CardContent className="pt-3 flex flex-wrap gap-2">
-                {r.participants.map((p: any) => (
-                  <Badge key={p.profile.id} variant="secondary">{p.profile.prenom} {p.profile.nom}</Badge>
+                {r.participants?.map((participant) => (
+                  <Badge key={participant.profile.id} variant="secondary">{participant.profile.prenom} {participant.profile.nom}</Badge>
                 ))}
               </CardContent>
             </Card>

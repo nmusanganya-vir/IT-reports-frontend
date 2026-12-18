@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { Rapport } from '@/types';
+import { Rapport, RapportDetail } from '@/types';
 
 export function useRapports() {
   return useQuery<Rapport[]>({
@@ -13,7 +13,7 @@ export function useRapports() {
 }
 
 export function useRapport(id: string) {
-  return useQuery<any>({
+  return useQuery<RapportDetail>({
     queryKey: ['rapport', id],
     queryFn: async () => {
       const { data } = await api.get(`/rapports/${id}`);
@@ -32,7 +32,13 @@ export function useCreateRapport() {
       });
       return data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['rapports'] }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['rapports'] }),
+        queryClient.invalidateQueries({ queryKey: ['materiels'] }),
+        queryClient.invalidateQueries({ queryKey: ['materiels-consommation'] }),
+      ]);
+    },
   });
 }
 
@@ -42,6 +48,11 @@ export function useDeleteRapport() {
     mutationFn: async (id: string) => {
       await api.delete(`/rapports/${id}`);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['rapports'] }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['rapports'] }),
+        queryClient.invalidateQueries({ queryKey: ['materiels-consommation'] }),
+      ]);
+    },
   });
 }

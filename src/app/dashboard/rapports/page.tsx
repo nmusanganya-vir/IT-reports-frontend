@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMemo, useState } from 'react';
 import { useRapports, useDeleteRapport } from '@/hooks/useRapports';
+import { MaterielUsageSummary } from '@/components/MaterielUsageSummary';
 import { useGetProfiles } from '@/hooks/useProfiles';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -30,7 +31,7 @@ export default function RapportsPage() {
   const { data: rapports, isLoading, refetch, isFetching } = useRapports();
   const deleteMutation = useDeleteRapport();
 
-  const [deleteTarget, setDeleteTarget] = useState<any>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string } | null>(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [personFilter, setPersonFilter] = useState('all');
 
@@ -62,8 +63,9 @@ export default function RapportsPage() {
       await deleteMutation.mutateAsync(deleteTarget.id);
       toast.success('Rapport archivé (soft delete)');
       setDeleteTarget(null);
-    } catch (e: any) {
-      toast.error(e.response?.data?.error || 'Erreur lors de la suppression');
+    } catch (error) {
+      const message = (error as { response?: { data?: { error?: string } } }).response?.data?.error;
+      toast.error(message || 'Erreur lors de la suppression');
     }
   };
 
@@ -72,7 +74,7 @@ export default function RapportsPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">Rapports journaliers</h1>
-          <p className="mt-1 text-sm text-slate-500 sm:text-base">Consultez et soumettez les rapports d'intervention.</p>
+          <p className="mt-1 text-sm text-slate-500 sm:text-base">Consultez et soumettez les rapports d&apos;intervention.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -89,6 +91,8 @@ export default function RapportsPage() {
           )}
         </div>
       </div>
+
+      <MaterielUsageSummary />
 
       <section aria-label="Filtres des rapports" className="rounded-xl border bg-white p-4 shadow-sm sm:p-5">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
