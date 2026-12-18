@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { MapContainer, Marker, Popup, ScaleControl, TileLayer, ZoomControl, useMap } from 'react-leaflet';
+import { GeoJSON as LeafletGeoJSON, MapContainer, Marker, Popup, ScaleControl, TileLayer, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import type { GeoJsonObject } from 'geojson';
+import virungaBoundary from '@/data/virunga-national-park.json';
 import { Secteur, Site } from '@/types';
 
 interface MapViewProps {
@@ -24,6 +26,15 @@ const MAPTILER_ATTRIBUTION =
   '<a href="https://www.maptiler.com/copyright/" target="_blank" rel="noopener">© MapTiler</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
 const OSM_ATTRIBUTION =
   '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
+const VIRUNGA_GEOJSON = virungaBoundary as unknown as GeoJsonObject;
+const VIRUNGA_BOUNDS = L.geoJSON(VIRUNGA_GEOJSON).getBounds();
+const VIRUNGA_STYLE: L.PathOptions = {
+  color: '#166534',
+  weight: 2.5,
+  opacity: 0.95,
+  fillColor: '#22c55e',
+  fillOpacity: 0.24,
+};
 
 const BASEMAP_OPTIONS: { id: BasemapId; label: string }[] = [
   { id: 'hybrid', label: 'Hybride' },
@@ -109,7 +120,9 @@ export default function MapView({ secteurs, sites }: MapViewProps) {
   const handleMapReady = useCallback((map: L.Map) => setMapInstance(map), []);
 
   const bounds = useMemo(() => {
-    const points: [number, number][] = [
+    const points: L.LatLngExpression[] = [
+      VIRUNGA_BOUNDS.getSouthWest(),
+      VIRUNGA_BOUNDS.getNorthEast(),
       ...secteursValides.map((secteur) => [Number(secteur.latitude), Number(secteur.longitude)] as [number, number]),
       ...sitesValides.map((site) => [Number(site.latitude), Number(site.longitude)] as [number, number]),
     ];
@@ -198,6 +211,8 @@ export default function MapView({ secteurs, sites }: MapViewProps) {
         <MapInstanceBridge onReady={handleMapReady} />
         <FitBounds bounds={bounds} />
 
+        <LeafletGeoJSON data={VIRUNGA_GEOJSON} style={VIRUNGA_STYLE} interactive={false} />
+
         {secteursValides.map((secteur) => (
           <Marker
             key={`secteur-${secteur.id}`}
@@ -270,6 +285,18 @@ export default function MapView({ secteurs, sites }: MapViewProps) {
           <span>Sites</span>
           <span className="ml-1 font-semibold tabular-nums text-slate-900">{sitesValides.length}</span>
         </div>
+        <div className="mt-1.5 flex items-center gap-2 text-slate-700">
+          <span className="h-3.5 w-3.5 rounded-sm border border-green-800/50 bg-green-600/70" />
+          <span>Parc national des Virunga</span>
+        </div>
+        <a
+          href="https://www.openstreetmap.org/relation/404784"
+          target="_blank"
+          rel="noreferrer"
+          className="mt-2 block text-[10px] text-slate-500 underline underline-offset-2 hover:text-slate-800"
+        >
+          Limite indicative · © OpenStreetMap
+        </a>
       </div>
     </div>
   );
