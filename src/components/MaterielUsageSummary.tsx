@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -16,9 +16,10 @@ function localDateWithOffset(offsetDays: number) {
 }
 
 export function MaterielUsageSummary() {
-  const [dateDebut, setDateDebut] = useState(() => localDateWithOffset(-29));
-  const [dateFin, setDateFin] = useState(() => localDateWithOffset(0));
+  const [dateDebut, setDateDebut] = useState('');
+  const [dateFin, setDateFin] = useState('');
   const [periode, setPeriode] = useState<{ date_debut: string; date_fin: string } | null>(null);
+  const initializedDateRange = useRef(false);
   const { data, isLoading, isFetching, isError } = useMaterielUsage(
     periode?.date_debut ?? '',
     periode?.date_fin ?? '',
@@ -34,8 +35,15 @@ export function MaterielUsageSummary() {
     setPeriode({ date_debut: dateDebut, date_fin: dateFin });
   };
 
+  const initializeDateRange = () => {
+    if (initializedDateRange.current) return;
+    initializedDateRange.current = true;
+    setDateDebut(localDateWithOffset(-29));
+    setDateFin(localDateWithOffset(0));
+  };
+
   return (
-    <details className="rounded-xl border border-slate-200 bg-white shadow-sm">
+    <details onToggle={initializeDateRange} className="rounded-xl border border-slate-200 bg-white shadow-sm">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-4 marker:hidden sm:px-5">
         <span>
           <span className="block text-sm font-semibold text-slate-900">Bilan du matériel utilisé</span>
